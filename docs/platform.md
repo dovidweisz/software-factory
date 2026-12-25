@@ -69,18 +69,26 @@ python3 "$factory_source/scripts/install.py" install "$target_root" --revision "
 python3 "$factory_source/scripts/install.py" status "$target_root" --revision "$factory_revision"
 ```
 
-In a disposable Cloud checkout, the configured HTTPS origin resolved
-`main` and fetched and checked out the exact commit `a755bd2` without
-additional credentials. That revision predates the installer. A separate
-disposable local clone of installer revision `c8025fb` passed install and
-status against a fresh synthetic target, reporting 19 managed files. A fresh
-Cloud task fetching and installing a published installer revision in one run
-remains unverified.
+In the running Cloud machine, two fresh disposable checkouts exercised these
+steps together. The Git proxy fetched reviewed installer commit `ac170cc` by
+full ID over HTTPS without additional credentials. The installer verified 19
+payload files and their manifest, left the target's Git status clean, and
+Git confirmed that the generated UX agent and skill were ignored. Pinned
+status rejected a deliberate change to the verifier. After restoring the
+fixture, uninstall preserved the original local exclusions and tracked files.
+This verifies setup commands in Cloud. It does not establish discovery in a
+new Cloud task.
+
+A CLI app-server probe from the installed target attempted a skill list
+with the target explicitly trusted and SQLite and logs directed to writable
+scratch paths. The CLI exited with a read-only filesystem error before
+returning a verified skill list. Automatic discovery of ignored roles and
+skills in a fresh Cloud task or CLI session remains unverified.
 
 ## Start a session
 
 - **Cloud:** Select the target environment and branch with the reviewed project pin and prepare and verify the runtime before starting the session. Start a new task in the target checkout and ask it to identify which generated roles and skills it sees before routing any work. Follow the manual fallback if they are absent or their discovery cannot be confirmed.
 - **CLI:** From a writable, trusted checkout, run `codex -C /path/to/target`. Make the trust decision in the normal CLI flow after reviewing the project files. Check the skill picker and request an independent, read-only custom role task. Confirm the displayed role, instructions and evidence before reporting named delegation. CLI versions and workspace policy determine what is available.
-- **Manual fallback:** When skill discovery is unavailable, read the selected `SKILL.md` by path. When named delegation is unavailable, give a native child the relevant role instructions and a bounded task. If native delegation is unavailable, use a separate reviewer session or a qualified human. Give the reviewer the diff, acceptance criteria, applicable standard, and authorized checks. Leave the review blocked until that reviewer has returned evidence.
+- **Manual fallback:** After pinned status succeeds, ask the lead to read `.factory-runtime/factory/workflow.md` directly. When skill discovery is unavailable, give the lead the explicit skill path, for example `.agents/skills/factory-ux/SKILL.md`. When named delegation is unavailable, give a native child the relevant installed role file, for example `.codex/agents/factory-ux.toml`, and a bounded task. If native delegation is unavailable, use a separate reviewer session or a qualified human. Give the reviewer the diff, acceptance criteria, applicable standard, and authorized checks. Leave the review blocked until that reviewer has returned evidence.
 
 Use the [factory workflow](../factory/workflow.md) for routing, gates, retry boundaries, and escalation.
