@@ -9,7 +9,7 @@ A files-first engineering workflow for Codex. Start with the
 Open the repository root in Codex Cloud or the CLI. Ask Codex to follow
 the [lead workflow](factory/workflow.md) for a specific outcome. The
 [role catalog](factory/catalog.md) routes specialists as needed. For a new
-or existing target repository, use the [platform and bootstrap guide](docs/platform.md)
+or existing target repository, use the [versioned installation guide](docs/installation.md)
 and record scoped project decisions using the [onboarding guide](factory/onboarding.md).
 
 ## Run the pilot
@@ -71,6 +71,10 @@ inputs mounted read-only. The candidate must have no ability to replace
 the verifier, its invocation, or the attestation. Register the acceptance
 invocation as the protected required check. For a manual pilot, a project
 owner or designated verifier can run the same invocation under their control.
+For an installed project, the protected invocation also takes
+`--factory-revision "$factory_revision"`. The attestor must verify the
+developer overlay from the trusted source and record that same pin. See
+the [installation guide](docs/installation.md#git-and-acceptance).
 No hosted CI is enabled here.
 
 The authorized verifier assembles the attestation from authenticated review
@@ -101,8 +105,9 @@ decision looks like this:
 Supply one decision per required role. Missing, duplicate, stale, negative,
 and self-review records block acceptance. The gate requires a tracked
 manifest and a clean checkout, and checks the revision before and after
-running commands. Keep generated and ignored outputs outside the candidate
-checkout or have checks remove them before returning. Use a new attestation after any revision change. A
+running commands. Keep the developer overlay in a separate checkout. The
+protected invocation can explicitly allow newly generated ignored output
+with `--allow-ignored-output DIR`. See the [installation guide](docs/installation.md#git-and-acceptance). Use a new attestation after any revision change. A
 candidate-provided file, arbitrary handle, or approval note conveys no
 authority. The runner validates the protected attestation's contents.
 The authorized verifier or protected job is responsible for authenticating

@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -123,16 +124,40 @@ def nonempty(value):
 
 def git(root, *args):
     return subprocess.check_output(
-        ["git", "-C", str(root), *args], text=True, stderr=subprocess.PIPE
+        ["git", "--no-replace-objects", "-C", str(root), *args], text=True, stderr=subprocess.PIPE
     ).rstrip("\n")
 
 
-def clean_revision(root):
+def output_directory(value):
+    parts = value.split("/")
+    if "\\" in value or any(part.casefold() in ("", ".", "..", ".git") for part in parts):
+        raise argparse.ArgumentTypeError("use a literal checkout-relative output directory")
+    return Path(value)
+
+
+def ignored_output(root, entry, output_dirs):
+    if not entry.startswith("!! "):
+        return False
+    path = Path(entry[3:].rstrip("/"))
+    for directory in output_dirs:
+        if path.is_relative_to(directory) and (root / directory).is_dir():
+            artifact = root / path
+            # Check each component so even a symlink resolving within the checkout is rejected.
+            if any((root / parent).is_symlink() for parent in (path, *path.parents)):
+                return False
+            if artifact.is_dir():
+                return not any(child.is_symlink() for child in artifact.rglob("*"))
+            return artifact.is_file()
+    return False
+
+
+def clean_revision(root, output_dirs=()):
     index = git(root, "ls-files", "-v", "-z")
     if any(entry and (entry[0].islower() or entry[0] == "S") for entry in index.split("\0")):
         raise ValueError("acceptance cannot use assume-unchanged or skip-worktree index entries")
-    if git(root, "status", "--porcelain=v1", "--untracked-files=all",
-           "--ignored=matching", "--ignore-submodules=none"):
+    status = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                 "--ignored=traditional", "--ignore-submodules=none")
+    if any(not ignored_output(root, entry, output_dirs) for entry in status.split("\0") if entry):
         raise ValueError("acceptance requires a clean checkout")
     return git(root, "rev-parse", "HEAD")
 
@@ -143,12 +168,28 @@ def checkout(manifest_path):
     return root, manifest_name
 
 
-def assess_attestation(path, root, manifest_name, revision, roles):
+def verify_factory_pin(root, revision, factory_revision):
+    pin_name = ".factory/factory-revision"
+    entry = git(root, "ls-tree", revision, "--", pin_name)
+    if factory_revision is not None and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", factory_revision):
+        raise ValueError("--factory-revision must be a full lowercase Git commit ID")
+    if entry:
+        if factory_revision is None:
+            raise ValueError("tracked factory pin requires protected --factory-revision")
+        if not entry.startswith(("100644 blob ", "100755 blob ")):
+            raise ValueError("tracked factory pin must be a regular file")
+        if git(root, "cat-file", "blob", f"{revision}:{pin_name}") != factory_revision:
+            raise ValueError("tracked factory pin differs from protected --factory-revision")
+
+
+def assess_attestation(path, root, manifest_name, revision, roles, factory_revision):
     if path.resolve().is_relative_to(root):
         raise ValueError("trusted attestation must be supplied from outside the candidate checkout")
     data = json.loads(path.read_text())
     if data["revision"] != revision or data["manifest"] != manifest_name:
         raise ValueError("attestation must match the evaluated revision and manifest")
+    if factory_revision is not None and data.get("factory_revision") != factory_revision:
+        raise ValueError("trusted attestation must match the protected factory revision")
 
     implementers = data["implementers"]
     records = data["decisions"]
@@ -184,8 +225,9 @@ def evaluate(args):
     if args.accept:
         root, manifest_name = checkout(path)
         revision = clean_revision(root)
+        verify_factory_pin(root, revision, args.factory_revision)
         committed = subprocess.check_output(
-            ["git", "-C", str(root), "cat-file", "blob", f"{revision}:{manifest_name}"],
+            ["git", "--no-replace-objects", "-C", str(root), "cat-file", "blob", f"{revision}:{manifest_name}"],
             stderr=subprocess.PIPE,
         )
         if path.read_bytes() != committed:
@@ -205,9 +247,11 @@ def evaluate(args):
         # Read the trusted input before executing candidate checks.
         required_decisions = [*roles, "owner"] if risk == "high" else roles
         reviews = assess_attestation(
-            args.trusted_attestation, root, manifest_name, revision, required_decisions
+            args.trusted_attestation, root, manifest_name, revision, required_decisions, args.factory_revision
         )
         report.update(revision=revision, review_status=reviews)
+        if args.factory_revision is not None:
+            report["attested_factory_revision"] = args.factory_revision
 
     results = [run_check(check, path.parent) for check in checks]
     mandatory = [result["status"] for result in results if result["required"]]
@@ -221,7 +265,7 @@ def evaluate(args):
 
     if args.accept:
         try:
-            if clean_revision(root) != revision:
+            if clean_revision(root, args.allow_ignored_output) != revision:
                 raise ValueError("checkout revision changed during checks")
         except (ValueError, subprocess.CalledProcessError) as error:
             report["error"] = str(error)
@@ -241,10 +285,19 @@ def main():
                         help="gate acceptance on mandatory checks and trusted revision-bound decisions")
     parser.add_argument("--trusted-attestation", type=Path,
                         help="protected verifier input assembled from authenticated decisions")
+    parser.add_argument("--factory-revision", metavar="FULL_PIN",
+                        help="protected factory pin independently validated by the attestor")
+    parser.add_argument("--allow-ignored-output", action="append", default=[],
+                        type=output_directory, metavar="DIR",
+                        help="allow new ignored output in this checkout-relative directory after checks")
     args = parser.parse_args()
     try:
         if args.accept != (args.trusted_attestation is not None):
             raise ValueError("--accept and --trusted-attestation are required together")
+        if args.factory_revision is not None and not args.accept:
+            raise ValueError("--factory-revision requires --accept")
+        if args.allow_ignored_output and not args.accept:
+            raise ValueError("--allow-ignored-output requires --accept")
         report = evaluate(args)
     except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError,
             subprocess.CalledProcessError) as error:
