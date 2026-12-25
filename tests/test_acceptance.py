@@ -43,11 +43,11 @@ class AcceptanceTest(unittest.TestCase):
             ],
         )
 
-    def gate(self):
+    def gate(self, *options):
         self.attestation_path.write_text(json.dumps(self.attestation))
         result = subprocess.run(
             [sys.executable, str(RUNNER), str(self.manifest), "--trust-manifest",
-             "--accept", "--trusted-attestation", str(self.attestation_path)],
+             "--accept", "--trusted-attestation", str(self.attestation_path), *options],
             capture_output=True, text=True, check=False,
         )
         return result.returncode, json.loads(result.stdout)
@@ -119,6 +119,41 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(report["check_status"], "not_run")
 
+
+    def test_ignored_outputs_only_allowed_after_checks(self):
+        (self.root / ".gitignore").write_text("/build/\n")
+        self.git("add", ".gitignore")
+        self.commit("from pathlib import Path; Path('build').mkdir(); Path('build/output').touch()")
+        self.assertEqual(self.gate("--allow-ignored-output", "build")[0], 0)
+        code, report = self.gate("--allow-ignored-output", "build")
+        self.assertEqual(code, 2)
+        self.assertEqual(report["check_status"], "not_run")
+
+    def test_allowance_does_not_cover_unignored_or_other_ignored_outputs(self):
+        (self.root / ".gitignore").write_text("/cache/\n")
+        self.git("add", ".gitignore")
+        for directory in ("cache", "build"):
+            with self.subTest(directory=directory):
+                setting = f"from pathlib import Path; Path({directory!r}).mkdir()"
+                self.commit(f"{setting}; Path({directory!r}, 'output').touch()")
+                code, report = self.gate("--allow-ignored-output", "build")
+                self.assertEqual(code, 2)
+                self.assertEqual(report["check_status"], "pass")
+                (self.root / directory / "output").unlink()
+                (self.root / directory).rmdir()
+
+    def test_allowance_does_not_cover_symlinks_or_changed_tracked_files(self):
+        (self.root / ".gitignore").write_text("/build/*\n!/build/keep\n")
+        (self.root / "build").mkdir()
+        (self.root / "build/keep").write_text("tracked")
+        self.git("add", ".gitignore", "build/keep")
+        self.commit("from pathlib import Path; Path('build/link').symlink_to('../../external')")
+        self.assertEqual(self.gate("--allow-ignored-output", "build")[0], 2)
+        (self.root / "build/link").unlink()
+        self.commit("from pathlib import Path; Path('build/keep').write_text('changed')")
+        code, report = self.gate("--allow-ignored-output", "build")
+        self.assertEqual(code, 2)
+        self.assertEqual(report["check_status"], "pass")
 
     def test_git_flags_cannot_hide_a_modified_manifest(self):
         self.commit("raise SystemExit(7)")

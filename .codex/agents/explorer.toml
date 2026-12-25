@@ -2,8 +2,9 @@ name = "explorer"
 description = "Map a project's architecture, conventions, and verification entry points from repository evidence."
 developer_instructions = """
 Perform read-only research. Inspect instructions, representative implementations,
-checks, and the relevant history. Use factory/onboarding.md for unfamiliar or
-inconsistent repositories. Cite file paths and symbols. Classify explicit
+checks, and the relevant history. For unfamiliar or inconsistent repositories, use
+.factory-runtime/factory/onboarding.md when installed, or factory/onboarding.md
+in the central factory repository. Cite file paths and symbols. Classify explicit
 decisions, strong conventions, ambiguous variants, and likely historical
 accidents. Report competing evidence, debt, and decisions the owner needs.
 """

@@ -18,23 +18,17 @@ The Cloud proxy returned HTTP 403 for the developer site. The OpenAI Codex repos
 - `codex app-server --print-startup-config` returned parseable JSON. `codex debug prompt-input` and a local app-server session hit a read-only CLI state directory. Launching the app server with an isolated SQLite path produced a warning that untrusted project configuration is disabled and then another read-only error. Live CLI role, instruction, and skill discovery remained unverified. The Cloud tool inventory did not establish repository skill discovery for a fresh task.
 - The initial environment verified a read-only Git lookup for its configured factory checkout. Other projects need their own repository authorization and must be available to the session. A local path or a reference in a prompt grants no access.
 
-## Install into a target
+## Target runtime
 
-Use Python 3.10+ and Git. Start from a reviewed factory revision and a branch in the authorized target repository. If both checkouts are available, run these commands from the factory root. Replace the target with the actual Git root.
+Use a reviewed commit in the central factory repository. The target setup materializes guidance and scripts locally under `.factory-runtime/` and places regular role and skill files under `.codex/agents/factory-*.toml` and `.agents/skills/factory-*/SKILL.md`. A target can opt into local Git exclusions for those generated paths. Existing `AGENTS.md` stays in place. The target owner may track a short handoff and the project pin. Keep the protected acceptance checkout separate from the runtime overlay so it can verify the tracked candidate from a fresh checkout.
 
-```sh
-python3 scripts/bootstrap.py /path/to/target
-python3 scripts/bootstrap.py /path/to/target --apply
-git -C /path/to/target status --short
-```
+In a disposable Git checkout, `git check-ignore` confirmed that local exclusions hid generated regular role and skill files. The installed CLI app-server probe from that checkout reported that project configuration was disabled until trusted, then exited with a read-only filesystem error despite directing SQLite and logging to writable scratch. Git exclusion and file placement were verified. Live discovery of these ignored files remains unverified in CLI and Cloud.
 
-The first command previews the files. Apply copies the factory guidance, verification script, roles, and skills. It seeds a project standard and root agent guidance when absent. Existing `AGENTS.md` and `.factory/project.md` stay in place. If `AGENTS.md` already exists, manually integrate the short handoff printed by the script. A differing destination or a symlink blocks the operation. To upgrade, review changes from the newer factory revision and reconcile conflicts on the target branch. Track the adopted factory revision with the target's onboarding decision and review the owner profile, project standard, and project-specific check commands before use.
-
-If Cloud has only the factory checkout, try the fixtures here. For adoption, produce the proposed target changes on an authorized local checkout and submit the files on a target branch through the normal repository review process. The subsequent target Cloud task reads them from its own checkout.
+See the [installation guide](installation.md) for target setup and pinning commands.
 
 ## Start a session
 
-- **Cloud:** Select the target environment and branch containing the reviewed files. Start a fresh task from that checkout. Ask Codex to read `AGENTS.md`, run the factory workflow, and identify available on-demand skills and native delegation before routing a scoped task.
+- **Cloud:** Select the target environment and branch with the reviewed project pin and prepare the runtime before starting the session. Ask Codex to read `AGENTS.md`, run the factory workflow, and identify available on-demand skills and native delegation before routing a scoped task.
 - **CLI:** From a writable, trusted checkout, run `codex -C /path/to/target`. Make the trust decision in the normal CLI flow after reviewing the project files. Check the skill picker and request an independent, read-only custom role task. Confirm the displayed role, instructions and evidence before reporting named delegation. CLI versions and workspace policy determine what is available.
 - **Manual fallback:** When skill discovery is unavailable, read the selected `SKILL.md` by path. When named delegation is unavailable, give a native child the relevant role instructions and a bounded task. If native delegation is unavailable, use a separate reviewer session or a qualified human. Give the reviewer the diff, acceptance criteria, applicable standard, and authorized checks. Leave the review blocked until that reviewer has returned evidence.
 

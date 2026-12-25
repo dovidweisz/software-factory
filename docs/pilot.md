@@ -43,7 +43,7 @@ first real typed frontend pilot. Mandatory checks retain their usual gate.
 The lead and independent reviewers repeated both fixture runs with the
 same outcomes. The two mandatory fixture checks each took about a tenth
 of a second in the initial recorded runner results. The full
-`python3 -B -m unittest discover -s tests -v` run covers bootstrap conflicts
+`python3 -B -m unittest discover -s tests -v` run covers installation conflicts
 and reruns, routing, missing tooling, skipped and timed-out checks,
 failure exit codes, and checking review independence from the supplied
 identities. Browser startup and review add separate overhead. No billing

@@ -123,16 +123,40 @@ def nonempty(value):
 
 def git(root, *args):
     return subprocess.check_output(
-        ["git", "-C", str(root), *args], text=True, stderr=subprocess.PIPE
+        ["git", "--no-replace-objects", "-C", str(root), *args], text=True, stderr=subprocess.PIPE
     ).rstrip("\n")
 
 
-def clean_revision(root):
+def output_directory(value):
+    parts = value.split("/")
+    if "\\" in value or any(part.casefold() in ("", ".", "..", ".git") for part in parts):
+        raise argparse.ArgumentTypeError("use a literal checkout-relative output directory")
+    return Path(value)
+
+
+def ignored_output(root, entry, output_dirs):
+    if not entry.startswith("!! "):
+        return False
+    path = Path(entry[3:].rstrip("/"))
+    for directory in output_dirs:
+        if path.is_relative_to(directory) and (root / directory).is_dir():
+            artifact = root / path
+            # Check each component so even a symlink resolving within the checkout is rejected.
+            if any((root / parent).is_symlink() for parent in (path, *path.parents)):
+                return False
+            if artifact.is_dir():
+                return not any(child.is_symlink() for child in artifact.rglob("*"))
+            return artifact.is_file()
+    return False
+
+
+def clean_revision(root, output_dirs=()):
     index = git(root, "ls-files", "-v", "-z")
     if any(entry and (entry[0].islower() or entry[0] == "S") for entry in index.split("\0")):
         raise ValueError("acceptance cannot use assume-unchanged or skip-worktree index entries")
-    if git(root, "status", "--porcelain=v1", "--untracked-files=all",
-           "--ignored=matching", "--ignore-submodules=none"):
+    status = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                 "--ignored=traditional", "--ignore-submodules=none")
+    if any(not ignored_output(root, entry, output_dirs) for entry in status.split("\0") if entry):
         raise ValueError("acceptance requires a clean checkout")
     return git(root, "rev-parse", "HEAD")
 
@@ -185,7 +209,7 @@ def evaluate(args):
         root, manifest_name = checkout(path)
         revision = clean_revision(root)
         committed = subprocess.check_output(
-            ["git", "-C", str(root), "cat-file", "blob", f"{revision}:{manifest_name}"],
+            ["git", "--no-replace-objects", "-C", str(root), "cat-file", "blob", f"{revision}:{manifest_name}"],
             stderr=subprocess.PIPE,
         )
         if path.read_bytes() != committed:
@@ -221,7 +245,7 @@ def evaluate(args):
 
     if args.accept:
         try:
-            if clean_revision(root) != revision:
+            if clean_revision(root, args.allow_ignored_output) != revision:
                 raise ValueError("checkout revision changed during checks")
         except (ValueError, subprocess.CalledProcessError) as error:
             report["error"] = str(error)
@@ -241,10 +265,15 @@ def main():
                         help="gate acceptance on mandatory checks and trusted revision-bound decisions")
     parser.add_argument("--trusted-attestation", type=Path,
                         help="protected verifier input assembled from authenticated decisions")
+    parser.add_argument("--allow-ignored-output", action="append", default=[],
+                        type=output_directory, metavar="DIR",
+                        help="allow new ignored output in this checkout-relative directory after checks")
     args = parser.parse_args()
     try:
         if args.accept != (args.trusted_attestation is not None):
             raise ValueError("--accept and --trusted-attestation are required together")
+        if args.allow_ignored_output and not args.accept:
+            raise ValueError("--allow-ignored-output requires --accept")
         report = evaluate(args)
     except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError,
             subprocess.CalledProcessError) as error:
