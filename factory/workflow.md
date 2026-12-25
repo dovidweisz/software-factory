@@ -7,8 +7,8 @@ From a trusted central checkout, run `python3 /central/software-factory/scripts/
 ## Delivery default
 
 Apply the [private preview guide](private-previews.md) when onboarding a project
-or changing delivery. Default to GitHub Actions builds and tests, private
-Cloudflare previews per eligible web PR and human owner merges only. Keep
+or changing delivery. Default to GitHub Actions builds and tests, private, verified
+previews per eligible web PR and human owner merges only. Keep
 protected acceptance separate. Never enable deployment or external permissions
 from this default alone.
 

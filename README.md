@@ -15,7 +15,7 @@ Use the [coordination guide](factory/coordination.md) for shared task records,
 exclusive refactor claims, integration, and Conventional Commit checks.
 
 For new projects, follow the [private preview guide](factory/private-previews.md)
-for GitHub Actions builds and tests, private Cloudflare previews and human
+for GitHub Actions builds and tests, private verified previews and human
 merges. The factory installer supplies guidance only.
 
 ## Run the pilot

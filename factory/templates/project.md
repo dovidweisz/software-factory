@@ -14,8 +14,8 @@
 
 - Protected base branch, human owner allowed to merge and evidence of merge restrictions
 - GitHub Actions workflow, locked build command, required tests and distinct protected acceptance check
-- Eligible PRs, tested static output, synthetic data source and private Cloudflare URL pattern, or reason a preview does not apply
-- Trusted publisher and cleanup workflows, main-only GitHub Environment, Access audience and proof of denial on all hosts
+- Eligible PRs, tested static output, synthetic data source and private preview provider and URL pattern, or reason a preview does not apply
+- Trusted publisher and cleanup workflows, main-only GitHub Environment, approved audience and proof of denial on all hosts
 - PR link and revision, cleanup verification, authorization status and remaining blockers. Record references only and omit secret values.
 
 ## Rules
