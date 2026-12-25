@@ -10,6 +10,14 @@
 - Known debt, baseline for requested edits, separately scoped refactors, escalation triggers, and linked decisions or exceptions
 - Trusted local integration ref, coordination area names and boundaries, and the maintainer responsible for resolving cross-task conflicts
 
+## Delivery and review
+
+- Protected base branch, human owner allowed to merge and evidence of merge restrictions
+- GitHub Actions workflow, locked build command, required tests and distinct protected acceptance check
+- Eligible PRs, tested static output, synthetic data source and private preview provider and URL pattern, or reason a preview does not apply
+- Trusted publisher and cleanup workflows, main-only GitHub Environment, approved audience and proof of denial on all hosts
+- PR link and revision, cleanup verification, authorization status and remaining blockers. Record references only and omit secret values.
+
 ## Rules
 
 | ID | Strength | Scope | Rule and rationale | Evidence or approved decision | Exception policy |
