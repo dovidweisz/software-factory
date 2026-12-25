@@ -1,0 +1,28 @@
+# Project standard
+
+- Project purpose, users, and supported environments
+- Baseline revision, date, and responsible maintainer
+- Architecture, ownership boundaries, relevant data sensitivity, and dependencies
+- Runtime entry points and supported local setup
+- Engineering conventions covering applicable naming, state, data access, errors, and component boundaries
+- UX conventions covering applicable tokens, components, navigation, forms, responsive layouts, browser support, language, and accessibility
+- Authorized verification commands, expected behavior, working directories, required tools, and when each check applies
+- Known debt, scope of the cleanup ratchet, escalation triggers, and linked decisions or exceptions
+
+## Rules
+
+| ID | Strength | Scope | Rule and rationale | Evidence or approved decision | Exception policy |
+| --- | --- | --- | --- | --- | --- |
+| Add rule ID | Gate, default, or advice | Affected paths or behavior | Include an example | Link source | State whether waivable |
+
+## Observations
+
+| Pattern or competing patterns | Confidence | Evidence and counterexamples | Proposed baseline or open question |
+| --- | --- | --- | --- |
+| Describe actual behavior | Explicit, strong, ambiguous, or likely historical accident | File, symbol, revision, or recorded decision | State scope and rollout |
+
+## Debt
+
+| Existing issue | Evidence and impact | Revisit trigger |
+| --- | --- | --- |
+| Describe behavior | Link example and affected users or maintainers | Identify next scoped opportunity |

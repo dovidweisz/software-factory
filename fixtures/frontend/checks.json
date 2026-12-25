@@ -1,0 +1,7 @@
+{
+  "impacts": ["ui"],
+  "checks": [
+    {"id": "preference", "required": true, "argv": ["node", "--test", "check.mjs"]},
+    {"id": "browser-review", "required": false, "argv": ["chromium"], "skip_reason": "Review the rendered fixture manually or in an isolated browser session"}
+  ]
+}

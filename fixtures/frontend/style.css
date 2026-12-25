@@ -1,0 +1,11 @@
+:root { --action-color: #234a81; }
+body { font: 1rem system-ui, sans-serif; margin: 2rem; }
+.action {
+  background: var(--action-color);
+  color: white;
+  border: 2px solid var(--action-color);
+  border-radius: .4rem;
+  padding: .6rem 1rem;
+}
+.action:focus-visible { outline: 2px solid black; outline-offset: 3px; }
+.action[aria-pressed="true"] { background: white; color: var(--action-color); }
