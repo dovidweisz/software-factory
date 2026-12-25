@@ -4,6 +4,14 @@
 
 From a trusted central checkout, run `python3 /central/software-factory/scripts/install.py status /target --revision FULL_APPROVED_FACTORY_COMMIT` before starting a task that discovers local roles and skills. Obtain the expected commit from the reviewed project pin or protected environment configuration. If the overlay is absent or fails validation, stop and have the environment owner restore it from the approved release. Repeat the integrity check before executing the local verifier.
 
+## Delivery default
+
+Apply the [private preview guide](private-previews.md) when onboarding a project
+or changing delivery. Default to GitHub Actions builds and tests, private
+Cloudflare previews per eligible web PR and human owner merges only. Keep
+protected acceptance separate. Never enable deployment or external permissions
+from this default alone.
+
 ## Task workflow
 
 1. Read the constitution, owner profile, and applicable project rules. Confirm the intended result, affected entry points, allowed operations, and how the owner will evaluate the change. Onboard an unfamiliar or inconsistent project using [the onboarding guide](onboarding.md).
