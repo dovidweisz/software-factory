@@ -13,27 +13,42 @@ import time
 from pathlib import Path
 
 
-def routing(impacts):
-    if not isinstance(impacts, list) or not impacts or any(
-        item not in ("ui", "behavior", "schema", "security") for item in impacts
-    ):
-        raise ValueError("impacts must list ui, behavior, schema or security")
-    risk = "low"
+RISKS = ("low", "standard", "high")
+IMPACTS = ("ui", "behavior", "backend", "api", "sql", "schema", "security")
+EXIT = {"pass": 0, "fail": 1, "blocked": 2}
+
+
+def routing(manifest):
+    impacts = manifest["impacts"]
+    if not isinstance(impacts, list) or not impacts or any(item not in IMPACTS for item in impacts):
+        raise ValueError(f"impacts must list one or more of {', '.join(IMPACTS)}")
+
     roles = ["cohesion", "verification"]
     skills = []
+    risk = "low"
     if "ui" in impacts:
         roles.append("ux")
         skills.append("factory-ux")
-    if "behavior" in impacts:
+    if any(impact in impacts for impact in ("behavior", "backend", "api", "sql")):
         risk = "standard"
-    if "schema" in impacts:
-        risk = "high"
+    if any(impact in impacts for impact in ("backend", "api", "sql", "schema")):
         roles.append("backend")
         skills.append("factory-backend")
-    if "security" in impacts:
+    if "schema" in impacts or "security" in impacts:
         risk = "high"
+    if "security" in impacts:
         roles.append("security")
         skills.append("factory-security")
+
+    escalation = manifest.get("escalation")
+    if "escalation" in manifest:
+        if (
+            not isinstance(escalation, dict)
+            or escalation.get("risk") not in RISKS[1:]
+            or not nonempty(escalation.get("reason"))
+        ):
+            raise ValueError("escalation needs a standard or high risk and a reason")
+        risk = max(risk, escalation["risk"], key=RISKS.index)
     return risk, roles, skills
 
 
@@ -106,27 +121,115 @@ def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def assess_reviews(evidence, roles):
-    implementer = evidence.get("implementer")
-    reviews = evidence.get("reviews", [])
-    if not isinstance(reviews, list) or any(not isinstance(review, dict) for review in reviews):
-        raise ValueError("reviews must be a list of objects")
+def git(root, *args):
+    return subprocess.check_output(
+        ["git", "-C", str(root), *args], text=True, stderr=subprocess.PIPE
+    ).rstrip("\n")
+
+
+def clean_revision(root):
+    index = git(root, "ls-files", "-v", "-z")
+    if any(entry and (entry[0].islower() or entry[0] == "S") for entry in index.split("\0")):
+        raise ValueError("acceptance cannot use assume-unchanged or skip-worktree index entries")
+    if git(root, "status", "--porcelain=v1", "--untracked-files=all",
+           "--ignored=matching", "--ignore-submodules=none"):
+        raise ValueError("acceptance requires a clean checkout")
+    return git(root, "rev-parse", "HEAD")
+
+
+def checkout(manifest_path):
+    root = Path(git(manifest_path.parent, "rev-parse", "--show-toplevel")).resolve()
+    manifest_name = manifest_path.relative_to(root).as_posix()
+    return root, manifest_name
+
+
+def assess_attestation(path, root, manifest_name, revision, roles):
+    if path.resolve().is_relative_to(root):
+        raise ValueError("trusted attestation must be supplied from outside the candidate checkout")
+    data = json.loads(path.read_text())
+    if data["revision"] != revision or data["manifest"] != manifest_name:
+        raise ValueError("attestation must match the evaluated revision and manifest")
+
+    implementers = data["implementers"]
+    records = data["decisions"]
+    if not isinstance(implementers, list) or not implementers or not all(map(nonempty, implementers)):
+        raise ValueError("trusted attestation must identify all implementers")
+    if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
+        raise ValueError("attested decisions must be a list of objects")
+
+    contributor_ids = {identity.strip().casefold() for identity in implementers}
     statuses = {}
     for role in roles:
-        matches = [review for review in reviews if review.get("role") == role]
+        matches = [record for record in records if record.get("role") == role]
         statuses[role] = "blocked"
-        if len(matches) != 1 or not nonempty(implementer):
+        if len(matches) != 1:
             continue
-        review = matches[0]
-        reviewer = review.get("reviewer")
+        record = matches[0]
+        principal = record.get("principal")
         if (
-            nonempty(reviewer)
-            and reviewer.strip().casefold() != implementer.strip().casefold()
-            and review.get("decision") == "pass"
-            and nonempty(review.get("evidence"))
+            nonempty(principal)
+            and principal.strip().casefold() not in contributor_ids
+            and record.get("revision") == revision
+            and nonempty(record.get("source"))
+            and record.get("decision") == "approve"
         ):
             statuses[role] = "pass"
     return statuses
+
+
+def evaluate(args):
+    if not args.trust_manifest:
+        raise ValueError("review the current manifest and executable code, then use --trust-manifest")
+    path = args.manifest.resolve()
+    if args.accept:
+        root, manifest_name = checkout(path)
+        revision = clean_revision(root)
+        committed = subprocess.check_output(
+            ["git", "-C", str(root), "cat-file", "blob", f"{revision}:{manifest_name}"],
+            stderr=subprocess.PIPE,
+        )
+        if path.read_bytes() != committed:
+            raise ValueError("manifest bytes differ from the evaluated Git revision")
+        manifest = json.loads(committed)
+    else:
+        manifest = json.loads(path.read_text())
+    risk, roles, skills = routing(manifest)
+    checks = manifest["checks"]
+    validate_checks(checks)
+    report = dict(risk=risk, skills=skills, required_reviews=roles,
+                  acceptance_status="not_evaluated")
+    if "escalation" in manifest:
+        report["escalation"] = manifest["escalation"]
+
+    if args.accept:
+        # Read the trusted input before executing candidate checks.
+        required_decisions = [*roles, "owner"] if risk == "high" else roles
+        reviews = assess_attestation(
+            args.trusted_attestation, root, manifest_name, revision, required_decisions
+        )
+        report.update(revision=revision, review_status=reviews)
+
+    results = [run_check(check, path.parent) for check in checks]
+    mandatory = [result["status"] for result in results if result["required"]]
+    if "fail" in mandatory:
+        status = "fail"
+    elif all(outcome == "pass" for outcome in mandatory):
+        status = "pass"
+    else:
+        status = "blocked"
+    report.update(checks=results, check_status=status)
+
+    if args.accept:
+        try:
+            if clean_revision(root) != revision:
+                raise ValueError("checkout revision changed during checks")
+        except (ValueError, subprocess.CalledProcessError) as error:
+            report["error"] = str(error)
+        accepted = status == "pass" and "error" not in report and all(
+            value == "pass" for value in reviews.values()
+        )
+        report["acceptance_status"] = "pass" if accepted else "fail" if status == "fail" else "blocked"
+    return report
 
 
 def main():
@@ -134,35 +237,21 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--trust-manifest", action="store_true",
                         help="confirm you reviewed the manifest and the code it executes")
-    parser.add_argument("--evidence", type=Path, help="review evidence JSON for this revision")
+    parser.add_argument("--accept", action="store_true",
+                        help="gate acceptance on mandatory checks and trusted revision-bound decisions")
+    parser.add_argument("--trusted-attestation", type=Path,
+                        help="protected verifier input assembled from authenticated decisions")
     args = parser.parse_args()
     try:
-        manifest = json.loads(args.manifest.read_text())
-        risk, roles, skills = routing(manifest["impacts"])
-        checks = manifest["checks"]
-        validate_checks(checks)
-        evidence = json.loads(args.evidence.read_text()) if args.evidence else {}
-        reviews = assess_reviews(evidence, roles)
-        if not args.trust_manifest:
-            raise ValueError("review the current manifest and executable code, then use --trust-manifest")
-        results = [run_check(check, args.manifest.resolve().parent) for check in checks]
-        mandatory = [result["status"] for result in results if result["required"]]
-        if "fail" in mandatory:
-            status = "fail"
-        elif all(outcome == "pass" for outcome in mandatory):
-            status = "pass"
-        else:
-            status = "blocked"
-        approval = "ready" if (
-            status == "pass" and all(value == "pass" for value in reviews.values())
-            and (risk != "high" or nonempty(evidence.get("owner_approval")))
-        ) else "blocked"
-        report = dict(risk=risk, skills=skills, checks=results, status=status,
-                      review_status=reviews, approval=approval, evidence=evidence)
-    except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError) as error:
-        report = dict(status="blocked", approval="blocked", error=str(error))
+        if args.accept != (args.trusted_attestation is not None):
+            raise ValueError("--accept and --trusted-attestation are required together")
+        report = evaluate(args)
+    except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError,
+            subprocess.CalledProcessError) as error:
+        report = dict(check_status="not_run", error=str(error),
+                      acceptance_status="blocked" if args.accept else "not_evaluated")
     print(json.dumps(report, indent=2))
-    return {"pass": 0, "fail": 1, "blocked": 2}[report["status"]]
+    return EXIT.get(report["acceptance_status"] if args.accept else report["check_status"], 2)
 
 
 if __name__ == "__main__":

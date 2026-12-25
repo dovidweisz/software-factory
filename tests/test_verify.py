@@ -11,18 +11,14 @@ RUNNER = ROOT / "scripts" / "verify.py"
 
 
 class VerifyTest(unittest.TestCase):
-    def run_manifest(self, impacts, checks, evidence=None, trust=True):
+    def run_manifest(self, impacts, checks, trust=True, **fields):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "checks.json"
-            manifest.write_text(json.dumps(dict(impacts=impacts, checks=checks)))
+            manifest.write_text(json.dumps(dict(impacts=impacts, checks=checks, **fields)))
             command = [sys.executable, str(RUNNER), str(manifest)]
             if trust:
                 command.append("--trust-manifest")
-            if evidence is not None:
-                evidence_file = root / "review.json"
-                evidence_file.write_text(json.dumps(evidence))
-                command.extend(["--evidence", str(evidence_file)])
             completed = subprocess.run(command, capture_output=True, text=True, check=False)
             return completed.returncode, json.loads(completed.stdout), completed.stderr
 
@@ -37,7 +33,7 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("ok", log)
         self.assertEqual(report["risk"], "low")
         self.assertEqual(report["skills"], ["factory-ux"])
-        self.assertEqual(report["approval"], "blocked")
+        self.assertEqual(report["acceptance_status"], "not_evaluated")
 
     def test_schema_failure_blocks_approval_and_routes_backend(self):
         failing = self.check(sys.executable, "-c", "raise SystemExit(7)")
@@ -46,7 +42,7 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(report["risk"], "high")
         self.assertEqual(report["skills"], ["factory-backend"])
         self.assertEqual(report["checks"][0]["exit_code"], 7)
-        self.assertEqual(report["approval"], "blocked")
+        self.assertEqual(report["acceptance_status"], "not_evaluated")
 
     def test_missing_required_tool_blocks_and_optional_skip_is_visible(self):
         missing = self.check("factory-test-inexistent-executable")
@@ -75,22 +71,30 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("--trust-manifest", report["error"])
         self.assertNotIn("must not run", log)
 
-    def test_review_requires_independence_and_high_risk_owner_approval(self):
+    def test_backend_api_and_sql_without_schema_select_specialist(self):
         check = self.check(sys.executable, "-c", "pass")
-        reviews = [
-            dict(role=role, reviewer=role + "-reviewer", decision="pass", evidence="Fixture evidence")
-            for role in ("cohesion", "verification", "backend")
-        ]
-        evidence = dict(implementer="builder", reviews=reviews)
-        _, report, _ = self.run_manifest(["schema"], [check], evidence)
-        self.assertEqual(report["approval"], "blocked")
-        evidence["owner_approval"] = "Fixture approval reference"
-        _, report, _ = self.run_manifest(["schema"], [check], evidence)
-        self.assertEqual(report["approval"], "ready")
-        reviews[0]["reviewer"] = " BUILDER "
-        _, report, _ = self.run_manifest(["schema"], [check], evidence)
-        self.assertEqual(report["review_status"]["cohesion"], "blocked")
-        self.assertEqual(report["approval"], "blocked")
+        for impact in ("backend", "api", "sql"):
+            with self.subTest(impact=impact):
+                code, report, _ = self.run_manifest([impact], [check])
+                self.assertEqual(code, 0)
+                self.assertEqual(report["risk"], "standard")
+                self.assertEqual(report["skills"], ["factory-backend"])
+                self.assertIn("backend", report["required_reviews"])
+
+    def test_explicit_escalation_raises_risk_without_loading_unrelated_skills(self):
+        check = self.check(sys.executable, "-c", "pass")
+        high = dict(risk="high", reason="Breaking product behavior")
+        _, report, _ = self.run_manifest(["ui"], [check], escalation=high)
+        self.assertEqual(report["risk"], "high")
+        self.assertEqual(report["skills"], ["factory-ux"])
+
+        standard = dict(risk="standard", reason="Review requested")
+        _, report, _ = self.run_manifest(["schema"], [check], escalation=standard)
+        self.assertEqual(report["risk"], "high")
+
+        code, report, _ = self.run_manifest(["ui"], [check], escalation={"risk": "high"})
+        self.assertEqual(code, 2)
+        self.assertEqual(report["check_status"], "not_run")
 
     def test_invalid_manifest_runs_no_checks(self):
         check = self.check(sys.executable, "-c", "print('must not run')")

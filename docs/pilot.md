@@ -7,9 +7,9 @@ independently stop acceptance.
 | Pilot | Verified result | Review and decision |
 | --- | --- | --- |
 | Preferences page | `python3 scripts/verify.py fixtures/frontend/checks.json --trust-manifest` exited 0. Two Node tests passed. Only UX guidance was selected. The manifest records manual browser review as skipped by the automated gate. | The independent reviewer ran `python3 fixtures/frontend/browser_check.py` and inspected screenshots at 360 px and 1280 px. The focus ring was visible, keyboard and pointer toggled the control, and content fit both viewports. Assistive technology and other browsers remain untested. |
-| Label migration | `python3 scripts/verify.py fixtures/backend/checks.json --trust-manifest` exited 1. One SQLite check passed and one errored. The backend skill was selected, and approval remained blocked. | The independent reviewer reproduced the failure. Two projects cannot use the same label under the seeded index, although they should be able to. An index covering both project and label is the proposed fixture correction. Before any real migration, test representative existing data and rollback and obtain owner approval. |
+| Label migration | `python3 scripts/verify.py fixtures/backend/checks.json --trust-manifest` exited 1. One SQLite check passed and one errored. The backend skill was selected, and the automated gate failed. | The independent reviewer reproduced the failure. Two projects cannot use the same label under the seeded index, although they should be able to. An index covering both project and label is the proposed fixture correction. Before any real migration, test representative existing data and rollback and obtain owner approval. |
 
-The report starts with no recorded approval until review evidence is supplied.
+These fixture commands report automated outcomes only. The separate acceptance mode requires protected, revision-bound decisions.
 Native general-purpose subagents independently replayed the checks and
 reviewed the rendered page. A runtime offering named custom roles may use the
 checked-in definitions for the same handoffs. See the
