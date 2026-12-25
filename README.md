@@ -11,6 +11,8 @@ the [lead workflow](factory/workflow.md) for a specific outcome. The
 [role catalog](factory/catalog.md) routes specialists as needed. For a new
 or existing target repository, use the [versioned installation guide](docs/installation.md)
 and record scoped project decisions using the [onboarding guide](factory/onboarding.md).
+Use the [coordination guide](factory/coordination.md) for shared task records,
+exclusive refactor claims, integration, and Conventional Commit checks.
 
 ## Run the pilot
 

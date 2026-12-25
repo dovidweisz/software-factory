@@ -7,7 +7,8 @@
 - Engineering conventions covering applicable naming, state, data access, errors, and component boundaries
 - UX conventions covering applicable tokens, components, navigation, forms, responsive layouts, browser support, language, and accessibility
 - Authorized verification commands, expected behavior, working directories, required tools, and when each check applies
-- Known debt, scope of the cleanup ratchet, escalation triggers, and linked decisions or exceptions
+- Known debt, baseline for requested edits, separately scoped refactors, escalation triggers, and linked decisions or exceptions
+- Trusted local integration ref, coordination area names and boundaries, and the maintainer responsible for resolving cross-task conflicts
 
 ## Rules
 

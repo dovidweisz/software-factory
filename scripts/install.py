@@ -25,6 +25,7 @@ EXCLUDE_END = b"# END software-factory managed exclusions"
 PIN = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ROLE = re.compile(r"\.codex/agents/([a-z][a-z0-9-]*)\.toml")
 SKILL = re.compile(r"\.agents/skills/factory-[a-z0-9-]+/SKILL\.md")
+TOOLS = ("scripts/verify.py", "scripts/check_commits.py", "scripts/coordinate.py")
 GUIDANCE = re.compile(r"factory/(?:templates/)?[a-z][a-z0-9-]*\.md")
 HANDOFF = (
     "For factory tasks, read .factory-runtime/factory/constitution.md, owner.md, "
@@ -38,7 +39,7 @@ def git(directory, *args):
 
 
 def destination(source):
-    if GUIDANCE.fullmatch(source) or source == "scripts/verify.py":
+    if GUIDANCE.fullmatch(source) or source in TOOLS:
         return f"{RUNTIME}/{source}"
     role = ROLE.fullmatch(source)
     if role:
@@ -209,7 +210,7 @@ def assert_untracked(root, names):
 def overlay_paths(root):
     for pattern in (
         f"{RUNTIME}/factory/*.md", f"{RUNTIME}/factory/templates/*.md",
-        f"{RUNTIME}/scripts/verify.py", ".codex/agents/factory-*.toml",
+        *(f"{RUNTIME}/{tool}" for tool in TOOLS), ".codex/agents/factory-*.toml",
         ".agents/skills/factory-*/SKILL.md",
     ):
         for path in root.glob(pattern):
