@@ -34,6 +34,8 @@ class InstallTest(unittest.TestCase):
         self.v1 = self.commit(self.source)
         (self.source / "factory/templates/obsolete.md").unlink()
         (self.source / "factory/workflow.md").write_text("second version")
+        for script in ("check_commits.py", "coordinate.py"):
+            (self.source / "scripts" / script).write_text("# fixture tool")
         self.v2 = self.commit(self.source)
         self.enterContext(patch.object(install, "SOURCE", self.source))
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
@@ -154,9 +156,12 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.run_cli("upgrade", self.v2, apply=True), 0)
         self.assertFalse(obsolete.exists())
         self.assertNotIn(b"/.factory-runtime/factory/templates/obsolete.md\n", self.exclude.read_bytes())
+        for script in ("check_commits.py", "coordinate.py"):
+            self.assertTrue((self.target / ".factory-runtime/scripts" / script).is_file())
         self.assertEqual((self.target / ".factory-runtime/factory/workflow.md").read_text(), "second version")
         self.assertEqual(self.run_cli("upgrade", self.v1, apply=True), 0)
         self.assertTrue(obsolete.is_file())
+        self.assertFalse((self.target / ".factory-runtime/scripts/coordinate.py").exists())
         self.assertEqual(self.run_cli("status"), 0)
 
     def test_existing_project_and_other_discovery_files_survive_uninstall(self):

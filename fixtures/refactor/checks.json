@@ -1,0 +1,6 @@
+{
+  "impacts": ["behavior"],
+  "checks": [
+    {"id": "pricing-baseline", "required": true, "argv": ["python3", "-B", "check.py"]}
+  ]
+}

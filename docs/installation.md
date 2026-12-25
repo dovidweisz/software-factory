@@ -15,7 +15,7 @@ available.
 | Versioned package | Can encapsulate a release, but introduces packaging and distribution work. Codex's project discovery paths still need materialization. |
 | Environment setup from a Git commit | Reuses the existing source of truth and works with an authorized local checkout. The target stores a small optional pin and handoff. Each developer environment recreates the local overlay. |
 
-Guidance, the owner profile, workflows, the verifier and blank templates live
+Guidance, the owner profile, workflows, the verifier, commit checker, coordination tool, and blank templates live
 under `.factory-runtime/`. Generated regular role files use namespaced
 `factory-*` names in `.codex/agents/`. Generated skills use
 `.agents/skills/factory-*/SKILL.md`. The manifest at
@@ -66,7 +66,7 @@ inventory and are left in place. Review them in the target repository before
 migrating and retire only copies you can identify independently.
 
 Each applied operation holds a local lock and writes a recovery journal in the
-target Git metadata before changing files. If interrupted, preview
+target Git metadata before changing files. The coordination tool stores local task state in the common Git directory, outside the overlay inventory. Install, upgrade, and uninstall preserve that task state. If interrupted, preview
 `install.py rollback /target`, then rerun it with `--apply` to restore the
 prior state. Later conflicting edits block rollback. Preserve and reconcile
 those edits before retrying. Run lifecycle operations with the target idle.
