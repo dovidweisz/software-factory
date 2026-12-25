@@ -19,6 +19,9 @@ import tempfile
 SOURCE = Path(__file__).resolve().parents[1]
 RUNTIME = ".factory-runtime"
 MANIFEST = f"{RUNTIME}/manifest.json"
+EXCLUDE = "Git info/exclude"
+EXCLUDE_BEGIN = b"# BEGIN software-factory managed exclusions"
+EXCLUDE_END = b"# END software-factory managed exclusions"
 PIN = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ROLE = re.compile(r"\.codex/agents/([a-z][a-z0-9-]*)\.toml")
 SKILL = re.compile(r"\.agents/skills/factory-[a-z0-9-]+/SKILL\.md")
@@ -114,6 +117,60 @@ def safe_path(root, name):
     return current
 
 
+def operation_path(root, scratch, name):
+    if name != EXCLUDE:
+        return safe_path(root, name)
+    info = scratch / "info"
+    exclude = info / "exclude"
+    for path, expected in ((info, stat.S_ISDIR), (exclude, stat.S_ISREG)):
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if not expected(mode):
+            raise ValueError(f"conflicting file, directory, or symlink: {path}")
+    return exclude
+
+
+def exclusion_section(files):
+    if not files:
+        return b""
+    entries = [b"/" + name.encode("ascii") for name in sorted(files)]
+    return b"\n".join([EXCLUDE_BEGIN, *entries, EXCLUDE_END, b""])
+
+
+def update_exclusions(content, current, desired):
+    lines = (content or b"").splitlines(keepends=True)
+    begins = [index for index, line in enumerate(lines)
+              if line.rstrip(b"\r\n") == EXCLUDE_BEGIN]
+    ends = [index for index, line in enumerate(lines)
+            if line.rstrip(b"\r\n") == EXCLUDE_END]
+    if not begins and not ends:
+        return exclusion_section(desired) + (content or b"") if desired else content
+    if len(begins) != 1 or len(ends) != 1 or begins[0] >= ends[0]:
+        raise ValueError("malformed or duplicate software-factory exclusions")
+    begin, end = begins[0], ends[0] + 1
+    if b"".join(lines[begin:end]) != exclusion_section(current):
+        raise ValueError("software-factory exclusions differ from the installed inventory")
+    return b"".join(lines[:begin]) + exclusion_section(desired) + b"".join(lines[end:])
+
+
+def verify_ignored(root, files):
+    if not files:
+        return
+    result = subprocess.run(
+        ["git", "-C", str(root), "check-ignore", "-z", "--stdin"],
+        input=b"".join(name.encode("ascii") + b"\0" for name in files),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+    )
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    ignored = set(result.stdout.split(b"\0"))
+    visible = [name for name in sorted(files) if name.encode("ascii") not in ignored]
+    if visible:
+        raise ValueError(f"project ignore rules expose managed files: {', '.join(visible)}")
+
+
 def read(path):
     try:
         return path.read_bytes()
@@ -149,16 +206,23 @@ def assert_untracked(root, names):
             raise ValueError(f"factory overlay would touch a tracked path: {name}")
 
 
+def overlay_paths(root):
+    for pattern in (
+        f"{RUNTIME}/factory/*.md", f"{RUNTIME}/factory/templates/*.md",
+        f"{RUNTIME}/scripts/verify.py", ".codex/agents/factory-*.toml",
+        ".agents/skills/factory-*/SKILL.md",
+    ):
+        for path in root.glob(pattern):
+            name = path.relative_to(root).as_posix()
+            if managed_path(name):
+                yield name
+
+
 def installation(root):
     manifest = read(safe_path(root, MANIFEST))
     if manifest is None:
-        for pattern in (
-            f"{RUNTIME}/factory/*.md", f"{RUNTIME}/factory/templates/*.md",
-            f"{RUNTIME}/scripts/verify.py", ".codex/agents/factory-*.toml",
-            ".agents/skills/factory-*/SKILL.md",
-        ):
-            if any(managed_path(path.relative_to(root).as_posix()) for path in root.glob(pattern)):
-                raise ValueError("managed-looking files exist without an inventory; review their ownership")
+        if next(overlay_paths(root), None):
+            raise ValueError("managed-looking files exist without an inventory; review their ownership")
         return None, {}
     version = json.loads(manifest)["version"]
     expected = release(version)
@@ -176,6 +240,8 @@ def atomic_write(path, content, scratch, *, create=False):
     with tempfile.NamedTemporaryFile(dir=scratch, prefix="factory-write-", delete=False) as handle:
         temp = Path(handle.name)
         try:
+            if not create:
+                os.fchmod(handle.fileno(), stat.S_IMODE(path.stat().st_mode))
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
@@ -196,7 +262,7 @@ def decoded(data):
 
 
 def replace(root, scratch, name, before, after):
-    path = safe_path(root, name)
+    path = operation_path(root, scratch, name)
     if read(path) != before:
         raise ValueError(f"file changed during operation: {name}")
     if after is None:
@@ -218,9 +284,9 @@ def recover(root, scratch, journal, apply):
     if stored["target"] != str(root):
         raise ValueError("journal belongs to a different target path")
     changes = []
-    assert_untracked(root, stored["changes"])
+    assert_untracked(root, [name for name in stored["changes"] if name != EXCLUDE])
     for name, record in stored["changes"].items():
-        current = read(safe_path(root, name))
+        current = read(operation_path(root, scratch, name))
         before, after = map(decoded, record)
         if current not in (before, after):
             raise ValueError(f"interrupted operation conflicts with changes to {name}")
@@ -248,7 +314,19 @@ def operate(args, root, scratch):
         return
 
     version, current = installation(root)
+    exclude = read(operation_path(root, scratch, EXCLUDE))
     if args.operation == "status":
+        if args.revision is not None:
+            if not PIN.fullmatch(args.revision):
+                raise ValueError("use a full reviewed factory commit ID")
+            if args.revision != version:
+                raise ValueError("installed factory does not match the required project pin")
+        unexpected = sorted(set(overlay_paths(root)) - current.keys())
+        if unexpected:
+            raise ValueError(f"factory-namespaced files missing from inventory: {', '.join(unexpected)}")
+        if update_exclusions(exclude, current, current) != exclude:
+            raise ValueError("managed exclusions are missing; run install at the same pin")
+        verify_ignored(root, current)
         print(f"Verified factory {version} ({len(current) - 1} managed files)." if version
               else "Factory is not installed.")
         return
@@ -259,7 +337,11 @@ def operate(args, root, scratch):
     desired = release(args.revision) if args.operation in ("install", "upgrade") else {}
     names = sorted(current.keys() | desired.keys(), key=lambda name: (name == MANIFEST, name))
     assert_untracked(root, names)
+    next_exclude = update_exclusions(exclude, current, desired)
     changes = {}
+    if exclude != next_exclude:
+        changes[EXCLUDE] = (exclude, next_exclude)
+        print(f"{'Update' if args.apply else 'Would update'} {EXCLUDE}")
     for name in names:
         before, after = current.get(name), desired.get(name)
         if read(safe_path(root, name)) != before:
@@ -269,6 +351,7 @@ def operate(args, root, scratch):
             action = "Remove" if after is None else "Create" if before is None else "Replace"
             print(f"{action if args.apply else 'Would ' + action.lower()} {name}")
     if not changes:
+        verify_ignored(root, desired)
         print("No changes.")
         return
     if args.apply:
@@ -276,6 +359,11 @@ def operate(args, root, scratch):
         atomic_write(journal, json_bytes(dict(target=str(root), changes=serialized)), scratch, create=True)
         for name, (before, after) in changes.items():
             replace(root, scratch, name, before, after)
+        try:
+            verify_ignored(root, desired)
+        except (ValueError, subprocess.CalledProcessError):
+            recover(root, scratch, journal, apply=True)
+            raise
         journal.unlink()
     if args.operation == "install":
         print(f"Optional project-owned AGENTS.md handoff: {HANDOFF}")
@@ -285,11 +373,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("install", "status", "upgrade", "uninstall", "rollback"))
     parser.add_argument("target", type=Path, help="root of a separate authorized Git checkout")
-    parser.add_argument("--revision", help="full factory Git commit ID for install or upgrade")
+    parser.add_argument("--revision", help="full factory Git commit ID for install, upgrade, or strict status")
     parser.add_argument("--apply", action="store_true", help="apply the previewed operation")
     args = parser.parse_args()
-    if (args.operation in ("install", "upgrade")) != (args.revision is not None):
-        parser.error("--revision is required for install and upgrade only")
+    if args.operation in ("install", "upgrade") and args.revision is None:
+        parser.error("--revision is required for install and upgrade")
+    if args.operation in ("uninstall", "rollback") and args.revision is not None:
+        parser.error("--revision is unavailable for uninstall and rollback")
     if args.apply and args.operation == "status":
         parser.error("status is read-only")
     try:
@@ -299,13 +389,18 @@ def main():
         if Path(os.fsdecode(git(root, "rev-parse", "--show-toplevel")).rstrip("\n")).resolve() != root:
             raise ValueError("use the root of a target Git checkout")
         scratch = Path(os.fsdecode(git(root, "rev-parse", "--absolute-git-dir")).rstrip("\n"))
+        exclude_path = Path(os.fsdecode(git(
+            root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"
+        )).rstrip("\n"))
+        if exclude_path != scratch / "info" / "exclude":
+            raise ValueError("use a standalone checkout; linked worktrees share Git exclusions")
         if args.apply:
             with locked(scratch / "factory-install.lock"):
                 operate(args, root, scratch)
         else:
             operate(args, root, scratch)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
-        detail = error.stderr.decode(errors="replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+        detail = (error.stderr or b"").decode(errors="replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
         print(f"Factory operation blocked: {detail}", file=sys.stderr)
         return 1
     return 0

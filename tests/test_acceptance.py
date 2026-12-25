@@ -63,6 +63,29 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(report["acceptance_status"], "blocked")
         self.assertEqual(report["review_status"]["owner"], "blocked")
 
+    def test_overlay_pin_requires_matching_protected_input_and_attestation(self):
+        pin = "a" * 40
+        (self.root / ".factory").mkdir()
+        (self.root / ".factory/factory-revision").write_text(pin + "\n")
+        self.git("add", ".factory/factory-revision")
+        self.commit()
+        self.assertEqual(self.gate()[1]["check_status"], "not_run")
+        self.assertEqual(self.gate("--factory-revision", pin)[0], 2)
+        self.attestation["factory_revision"] = "b" * 40
+        self.assertEqual(self.gate("--factory-revision", pin)[0], 2)
+        self.assertEqual(self.gate("--factory-revision", "b" * 40)[0], 2)
+        self.attestation["factory_revision"] = pin
+        code, report = self.gate("--factory-revision", pin)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["attested_factory_revision"], pin)
+
+    def test_protected_pin_requires_attestation_even_without_tracked_pin(self):
+        self.commit()
+        pin = "a" * 40
+        self.assertEqual(self.gate("--factory-revision", pin)[0], 2)
+        self.attestation["factory_revision"] = pin
+        self.assertEqual(self.gate("--factory-revision", pin)[0], 0)
+
     def test_trusted_decisions_cannot_override_required_failure(self):
         self.commit("raise SystemExit(7)")
         code, report = self.gate()

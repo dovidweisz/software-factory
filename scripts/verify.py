@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -167,12 +168,28 @@ def checkout(manifest_path):
     return root, manifest_name
 
 
-def assess_attestation(path, root, manifest_name, revision, roles):
+def verify_factory_pin(root, revision, factory_revision):
+    pin_name = ".factory/factory-revision"
+    entry = git(root, "ls-tree", revision, "--", pin_name)
+    if factory_revision is not None and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", factory_revision):
+        raise ValueError("--factory-revision must be a full lowercase Git commit ID")
+    if entry:
+        if factory_revision is None:
+            raise ValueError("tracked factory pin requires protected --factory-revision")
+        if not entry.startswith(("100644 blob ", "100755 blob ")):
+            raise ValueError("tracked factory pin must be a regular file")
+        if git(root, "cat-file", "blob", f"{revision}:{pin_name}") != factory_revision:
+            raise ValueError("tracked factory pin differs from protected --factory-revision")
+
+
+def assess_attestation(path, root, manifest_name, revision, roles, factory_revision):
     if path.resolve().is_relative_to(root):
         raise ValueError("trusted attestation must be supplied from outside the candidate checkout")
     data = json.loads(path.read_text())
     if data["revision"] != revision or data["manifest"] != manifest_name:
         raise ValueError("attestation must match the evaluated revision and manifest")
+    if factory_revision is not None and data.get("factory_revision") != factory_revision:
+        raise ValueError("trusted attestation must match the protected factory revision")
 
     implementers = data["implementers"]
     records = data["decisions"]
@@ -208,6 +225,7 @@ def evaluate(args):
     if args.accept:
         root, manifest_name = checkout(path)
         revision = clean_revision(root)
+        verify_factory_pin(root, revision, args.factory_revision)
         committed = subprocess.check_output(
             ["git", "--no-replace-objects", "-C", str(root), "cat-file", "blob", f"{revision}:{manifest_name}"],
             stderr=subprocess.PIPE,
@@ -229,9 +247,11 @@ def evaluate(args):
         # Read the trusted input before executing candidate checks.
         required_decisions = [*roles, "owner"] if risk == "high" else roles
         reviews = assess_attestation(
-            args.trusted_attestation, root, manifest_name, revision, required_decisions
+            args.trusted_attestation, root, manifest_name, revision, required_decisions, args.factory_revision
         )
         report.update(revision=revision, review_status=reviews)
+        if args.factory_revision is not None:
+            report["attested_factory_revision"] = args.factory_revision
 
     results = [run_check(check, path.parent) for check in checks]
     mandatory = [result["status"] for result in results if result["required"]]
@@ -265,6 +285,8 @@ def main():
                         help="gate acceptance on mandatory checks and trusted revision-bound decisions")
     parser.add_argument("--trusted-attestation", type=Path,
                         help="protected verifier input assembled from authenticated decisions")
+    parser.add_argument("--factory-revision", metavar="FULL_PIN",
+                        help="protected factory pin independently validated by the attestor")
     parser.add_argument("--allow-ignored-output", action="append", default=[],
                         type=output_directory, metavar="DIR",
                         help="allow new ignored output in this checkout-relative directory after checks")
@@ -272,6 +294,8 @@ def main():
     try:
         if args.accept != (args.trusted_attestation is not None):
             raise ValueError("--accept and --trusted-attestation are required together")
+        if args.factory_revision is not None and not args.accept:
+            raise ValueError("--factory-revision requires --accept")
         if args.allow_ignored_output and not args.accept:
             raise ValueError("--allow-ignored-output requires --accept")
         report = evaluate(args)

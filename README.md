@@ -71,6 +71,10 @@ inputs mounted read-only. The candidate must have no ability to replace
 the verifier, its invocation, or the attestation. Register the acceptance
 invocation as the protected required check. For a manual pilot, a project
 owner or designated verifier can run the same invocation under their control.
+For an installed project, the protected invocation also takes
+`--factory-revision "$factory_revision"`. The attestor must verify the
+developer overlay from the trusted source and record that same pin. See
+the [installation guide](docs/installation.md#git-and-acceptance).
 No hosted CI is enabled here.
 
 The authorized verifier assembles the attestation from authenticated review

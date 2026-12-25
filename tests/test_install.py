@@ -18,6 +18,7 @@ class InstallTest(unittest.TestCase):
         self.target = self.base / "target"
         self.target.mkdir()
         self.git(self.target, "init", "-q")
+        self.exclude = self.target / ".git/info/exclude"
         self.source = self.base / "source"
         self.source.mkdir()
         self.git(self.source, "init", "-q")
@@ -71,6 +72,80 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(manifest.stat().st_mtime_ns, stamp)
         self.assertEqual(self.run_cli("status"), 0)
 
+    def test_exclusions_are_automatic_literal_and_preserve_unrelated_bytes(self):
+        original = b"# local rules\r\n/local-note"
+        self.exclude.write_bytes(original)
+        self.exclude.chmod(0o640)
+        (self.target / "local-note").write_text("workspace note")
+        (self.target / ".gitignore").write_text("/personal\n")
+        self.commit(self.target)
+        self.assertEqual(self.run_cli("install", self.v1), 0)
+        self.assertIn("Would update Git info/exclude", self.output.getvalue())
+        self.assertEqual(self.exclude.read_bytes(), original)
+        self.assertEqual(self.run_cli("install", self.v1, apply=True), 0)
+        managed = json.loads((self.target / install.MANIFEST).read_text())["files"]
+        entries = [f"/{file}".encode() for file in sorted([*managed, install.MANIFEST])]
+        self.assertEqual(self.exclude.read_bytes().splitlines()[:-2],
+                         [install.EXCLUDE_BEGIN, *entries, install.EXCLUDE_END])
+        self.assertEqual(self.git(self.target, "status", "--porcelain"), "")
+        self.assertEqual(self.exclude.stat().st_mode & 0o777, 0o640)
+
+        later = b"\n/later-local-note\n"
+        with self.exclude.open("ab") as file:
+            file.write(later)
+        self.assertEqual(self.run_cli("uninstall", apply=True), 0)
+        self.assertEqual(self.exclude.read_bytes(), original + later)
+        self.assertEqual((self.target / "local-note").read_text(), "workspace note")
+        self.assertEqual((self.target / ".gitignore").read_text(), "/personal\n")
+
+    def test_edited_managed_section_blocks_mutation(self):
+        self.assertEqual(self.run_cli("install", self.v1, apply=True), 0)
+        modified = self.exclude.read_bytes().replace(install.EXCLUDE_END,
+                                                     b"/other\n" + install.EXCLUDE_END)
+        self.exclude.write_bytes(modified)
+        self.assertEqual(self.run_cli("upgrade", self.v2, apply=True), 1)
+        self.assertEqual(self.run_cli("uninstall", apply=True), 1)
+        self.assertEqual(self.exclude.read_bytes(), modified)
+        self.assertTrue((self.target / install.MANIFEST).exists())
+
+    def test_project_negation_conflict_rolls_install_back(self):
+        ignore = self.target / ".gitignore"
+        ignore.write_text("!/.factory-runtime/manifest.json\n")
+        self.commit(self.target)
+        original = self.exclude.read_bytes()
+        self.assertEqual(self.run_cli("install", self.v1, apply=True), 1)
+        self.assertIn("project ignore rules expose", self.errors.getvalue())
+        self.assertEqual(self.exclude.read_bytes(), original)
+        self.assertEqual(ignore.read_text(), "!/.factory-runtime/manifest.json\n")
+        self.assertEqual(self.git(self.target, "status", "--porcelain"), "")
+
+    def test_exclude_symlink_blocks_before_payload_writes(self):
+        unrelated = self.base / "unrelated"
+        unrelated.write_text("outside repository")
+        self.exclude.unlink()
+        self.exclude.symlink_to(unrelated)
+        self.assertEqual(self.run_cli("install", self.v1, apply=True), 1)
+        self.assertEqual(unrelated.read_text(), "outside repository")
+        self.assertFalse((self.target / install.MANIFEST).exists())
+
+    def test_strict_status_checks_project_pin_and_installed_bytes(self):
+        self.assertEqual(self.run_cli("status", self.v1), 1)
+        self.assertEqual(self.run_cli("install", self.v1, apply=True), 0)
+        self.assertEqual(self.run_cli("status", self.v1), 0)
+        self.assertEqual(self.run_cli("status", self.v2), 1)
+        (self.target / ".factory-runtime/scripts/verify.py").write_text("unauthorized")
+        self.assertEqual(self.run_cli("status", self.v1), 1)
+        self.assertIn("modified or missing managed files", self.errors.getvalue())
+
+    def test_status_reports_unowned_factory_discovery_file_without_removing_it(self):
+        self.assertEqual(self.run_cli("install", self.v1, apply=True), 0)
+        path = self.target / ".codex/agents/factory-unowned.toml"
+        path.write_text("unowned role")
+        self.assertEqual(self.run_cli("status", self.v1), 1)
+        self.assertIn("factory-namespaced files missing from inventory", self.errors.getvalue())
+        self.assertEqual(self.run_cli("uninstall", apply=True), 0)
+        self.assertEqual(path.read_text(), "unowned role")
+
     def test_upgrade_removes_obsolete_file_and_can_return_to_old_pin(self):
         self.assertEqual(self.run_cli("install", self.v1, apply=True), 0)
         obsolete = self.target / ".factory-runtime/factory/templates/obsolete.md"
@@ -78,6 +153,7 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(obsolete.exists())
         self.assertEqual(self.run_cli("upgrade", self.v2, apply=True), 0)
         self.assertFalse(obsolete.exists())
+        self.assertNotIn(b"/.factory-runtime/factory/templates/obsolete.md\n", self.exclude.read_bytes())
         self.assertEqual((self.target / ".factory-runtime/factory/workflow.md").read_text(), "second version")
         self.assertEqual(self.run_cli("upgrade", self.v1, apply=True), 0)
         self.assertTrue(obsolete.is_file())
@@ -163,6 +239,7 @@ class InstallTest(unittest.TestCase):
     def test_interrupted_upgrade_can_roll_back_or_preserve_later_edits(self):
         self.assertEqual(self.run_cli("install", self.v1, apply=True), 0)
         original = install.replace
+        old_exclusions = self.exclude.read_bytes()
         failure = "simulated interruption"
 
         def interrupt(root, scratch, name, before, after):
@@ -174,6 +251,7 @@ class InstallTest(unittest.TestCase):
             self.assertEqual(self.run_cli("upgrade", self.v2, apply=True), 1)
         obsolete = self.target / ".factory-runtime/factory/templates/obsolete.md"
         self.assertFalse(obsolete.exists())
+        self.assertNotEqual(self.exclude.read_bytes(), old_exclusions)
         self.assertEqual(self.run_cli("status"), 1)
         self.assertEqual(self.run_cli("rollback"), 0)
         self.assertFalse(obsolete.exists())
@@ -184,6 +262,7 @@ class InstallTest(unittest.TestCase):
         obsolete.unlink()
         self.assertEqual(self.run_cli("rollback", apply=True), 0)
         self.assertTrue(obsolete.exists())
+        self.assertEqual(self.exclude.read_bytes(), old_exclusions)
         self.assertEqual(self.run_cli("status"), 0)
         self.assertEqual(self.run_cli("upgrade", self.v2, apply=True), 0)
 

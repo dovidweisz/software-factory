@@ -47,7 +47,7 @@ have its environment setup read that file. The tool does not write that pin.
 ```sh
 python3 /central/software-factory/scripts/install.py install /target --revision "$factory_revision"
 python3 /central/software-factory/scripts/install.py install /target --revision "$factory_revision" --apply
-python3 /central/software-factory/scripts/install.py status /target
+python3 /central/software-factory/scripts/install.py status /target --revision "$factory_revision"
 python3 /central/software-factory/scripts/install.py upgrade /target --revision "$next_revision"
 python3 /central/software-factory/scripts/install.py upgrade /target --revision "$next_revision" --apply
 python3 /central/software-factory/scripts/install.py uninstall /target
@@ -77,17 +77,28 @@ atomic replacement.
 
 ## Git and acceptance
 
-Generated files need not be committed. If the owner wants a quiet working tree,
-use local Git exclusions in the file reported by
-`git rev-parse --git-path info/exclude`. Add the runtime directory and the
-**exact** role and skill paths from the manifest. This avoids excluding
-project resources that only happen to share the prefix. The installer does
-not edit Git ignore or config files. See the [platform evidence](platform.md)
-for the difference between Git exclusion and live Codex discovery.
+Install and upgrade maintain a marked section in the target's local
+`info/exclude`. Every entry is an exact inventory path, including the manifest.
+Uninstall removes the section. Other exclusion entries and the tracked
+`.gitignore` stay intact. If the managed section was manually edited or project
+ignore rules make the overlay visible, correct the conflict before proceeding.
+The exclusion update participates in previews and journal recovery. Use a
+standalone checkout for development. Linked worktrees share a Git exclude
+file and the installer declines to manage an overlay there.
+
+Before using the overlay, and again before recording factory acceptance,
+run the status command above from the trusted central checkout with the
+approved pin. Status fails on a missing overlay, different pin, changed
+bytes, missing managed file, or altered manifest. Do not run a modified local
+verifier. Preserve local edits and propose an upstream change if needed.
 
 Run protected acceptance in a separate clean candidate checkout with the
-reviewed verifier outside it. Do not materialize the developer overlay in
-that checkout. The gate still rejects preexisting ignored or untracked
+reviewed verifier outside it. For an installed project, the protected job
+supplies `--factory-revision "$factory_revision"`. The independent attestor
+runs the pinned status check on the developer overlay immediately before
+recording the same full pin as `factory_revision` in the trusted attestation.
+The protected job verifies that attested pin and any pin tracked by the
+candidate. Do not materialize the developer overlay in that checkout. The gate still rejects preexisting ignored or untracked
 files and any tracked or hidden-index changes. To retain expected ignored
 build output, the protected invocation may add
 `--allow-ignored-output dist` (repeatable for specific literal relative

@@ -20,15 +20,66 @@ The Cloud proxy returned HTTP 403 for the developer site. The OpenAI Codex repos
 
 ## Target runtime
 
-Use a reviewed commit in the central factory repository. The target setup materializes guidance and scripts locally under `.factory-runtime/` and places regular role and skill files under `.codex/agents/factory-*.toml` and `.agents/skills/factory-*/SKILL.md`. A target can opt into local Git exclusions for those generated paths. Existing `AGENTS.md` stays in place. The target owner may track a short handoff and the project pin. Keep the protected acceptance checkout separate from the runtime overlay so it can verify the tracked candidate from a fresh checkout.
+Use a reviewed commit in the central factory repository. The target setup materializes guidance and scripts locally under `.factory-runtime/` and places regular role and skill files under `.codex/agents/factory-*.toml` and `.agents/skills/factory-*/SKILL.md`. The installer writes exact local Git exclusions for those generated paths. Existing `AGENTS.md` stays in place. The target owner may track a short handoff and the project pin. Keep the protected acceptance checkout separate from the runtime overlay so it can verify the tracked candidate from a fresh checkout.
 
 In a disposable Git checkout, `git check-ignore` confirmed that local exclusions hid generated regular role and skill files. The installed CLI app-server probe from that checkout reported that project configuration was disabled until trusted, then exited with a read-only filesystem error despite directing SQLite and logging to writable scratch. Git exclusion and file placement were verified. Live discovery of these ignored files remains unverified in CLI and Cloud.
 
 See the [installation guide](installation.md) for target setup and pinning commands.
 
+## Prepare a fresh Cloud environment
+
+Prefer attaching the target and the central factory as separate repositories in
+the environment settings. Select the target revision to develop and the
+reviewed central revision for the installer. Use the actual mounted checkout
+paths. Set `factory_source` and `target_root` to those checkout roots and set
+`factory_revision` to the full reviewed commit ID. Verify the attached central
+checkout before running its installer:
+
+```sh
+test "$(git -C "$factory_source" rev-parse HEAD)" = "$factory_revision"
+```
+
+If only the target is attached, an HTTPS fetch is an alternative when the
+Cloud environment and GitHub connection authorize the central repository.
+Repository access scoped to selected repositories can require attaching the
+central repository even if GitHub access is otherwise available. With
+checkout-only access, use the attached checkout. Use the platform's existing
+Git proxy and leave TLS verification in place.
+
+For the HTTPS path, run the following on the Cloud machine with an
+full owner-reviewed commit ID in `factory_revision`. Set `target_root` to the
+absolute path of the target checkout. The example uses a new scratch checkout.
+
+```sh
+mkdir -p /workspace/scratch
+factory_source=$(mktemp -d /workspace/scratch/factory-central-XXXXXX)
+git -C "$factory_source" init -q
+git -C "$factory_source" fetch --no-tags \
+  https://github.com/dovidweisz/software-factory.git "$factory_revision"
+git -C "$factory_source" switch --detach "$factory_revision"
+```
+
+Once either source is ready, use its installer with the target's Git root and
+reviewed pin. Run preview first to inspect the paths and then apply it in the
+target developer checkout.
+
+```sh
+python3 "$factory_source/scripts/install.py" install "$target_root" --revision "$factory_revision"
+python3 "$factory_source/scripts/install.py" install "$target_root" --revision "$factory_revision" --apply
+python3 "$factory_source/scripts/install.py" status "$target_root" --revision "$factory_revision"
+```
+
+In a disposable Cloud checkout, the configured HTTPS origin resolved
+`main` and fetched and checked out the exact commit `a755bd2` without
+additional credentials. That revision predates the installer. A separate
+disposable local clone of installer revision `c8025fb` passed install and
+status against a fresh synthetic target, reporting 19 managed files. A fresh
+Cloud task fetching and installing a published installer revision in one run
+remains unverified.
+
 ## Start a session
 
-- **Cloud:** Select the target environment and branch with the reviewed project pin and prepare the runtime before starting the session. Ask Codex to read `AGENTS.md`, run the factory workflow, and identify available on-demand skills and native delegation before routing a scoped task.
+- **Cloud:** Select the target environment and branch with the reviewed project pin and prepare and verify the runtime before starting the session. Start a new task in the target checkout and ask it to identify which generated roles and skills it sees before routing any work. Follow the manual fallback if they are absent or their discovery cannot be confirmed.
 - **CLI:** From a writable, trusted checkout, run `codex -C /path/to/target`. Make the trust decision in the normal CLI flow after reviewing the project files. Check the skill picker and request an independent, read-only custom role task. Confirm the displayed role, instructions and evidence before reporting named delegation. CLI versions and workspace policy determine what is available.
 - **Manual fallback:** When skill discovery is unavailable, read the selected `SKILL.md` by path. When named delegation is unavailable, give a native child the relevant role instructions and a bounded task. If native delegation is unavailable, use a separate reviewer session or a qualified human. Give the reviewer the diff, acceptance criteria, applicable standard, and authorized checks. Leave the review blocked until that reviewer has returned evidence.
 
