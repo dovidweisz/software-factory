@@ -1,0 +1,6 @@
+{
+  "impacts": ["schema"],
+  "checks": [
+    {"id": "migration", "required": true, "argv": ["python3", "check.py"]}
+  ]
+}
