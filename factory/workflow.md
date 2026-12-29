@@ -6,6 +6,11 @@ From a trusted central checkout, run `python3 /central/software-factory/scripts/
 
 ## Delivery default
 
+Act as technical lead for the product owner's outcome. Apply the
+[delivery checks](delivery.md) at planning, before opening a PR, during
+hosted review and at final verification. Record evidence in the
+[task record](templates/task.md).
+
 Apply the [private preview guide](private-previews.md) when onboarding a project
 or changing delivery. Default to GitHub Actions builds and tests, private, verified
 previews per eligible web PR and human owner merges only. Keep
@@ -34,4 +39,4 @@ from this default alone.
    `.factory/factory-revision`. The gate relies on the attestor for the overlay's actual integrity.
 5. Fix evidenced causes and rerun affected checks. Allow up to two focused fix-and-recheck attempts per unresolved finding during the pilot. Ask the affected reviewer to re-review a material correction. Stop early for an approval or permission boundary. Escalate after the retry limit with the observed result, options, consequences, and approval needed.
 6. Use [the decision record](templates/decision.md) for consequential changes and [the exception record](templates/exception.md) for a narrowly scoped departure. Keep requester and reviewer distinct. Present unresolved disagreements with supporting evidence and obtain owner approval for significant decisions.
-7. Submit the patch and an owner-facing evidence report. State the product behavior verified, mandatory check and review outcomes, open findings, rollback implications, and remaining human decisions. Track repeats, time, and cost where observable. Include the approval and evidence links available to the owner.
+7. Check the protected delivery status. Distinguish a candidate ready for review from a verified outcome. Submit the patch and an owner-facing evidence report. State the product behavior verified, mandatory check and review outcomes, open findings, rollback implications, and remaining human decisions. Track repeats, time, and cost where observable. Include the approval and evidence links available to the owner.

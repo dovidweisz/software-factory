@@ -61,7 +61,15 @@ when `check_status` is `pass`.
 
 Use the same runner in acceptance mode. It exits 0 only when mandatory
 checks pass and the protected attestation contains an independent approval
-for every routed role and, for high risk, the owner.
+for every routed role and, for high risk, the owner. It also requires
+[delivery evidence](factory/delivery.md). Update protected attestation producers
+before advancing the factory pin. Older attestations without `delivery` will
+block acceptance. Local check-only invocations remain compatible.
+
+Use the same command with `--require-delivery` for final verification.
+Pending post-merge verification permits candidate acceptance but returns
+exit 2 under `--require-delivery`. Only a passing delivery status confirms
+completion. An observed failure returns 1.
 
 ```sh
 python3 /trusted/factory/scripts/verify.py ./checks.json --trust-manifest \
@@ -96,6 +104,17 @@ decision looks like this:
   "revision": "<full Git commit ID>",
   "manifest": "checks.json",
   "implementers": ["github:user-id:101"],
+  "delivery": {
+    "revision": "<full Git commit ID>",
+    "environment": "production",
+    "journey": {"status": "pass", "source": "review/journey"},
+    "local": {"status": "pass", "source": "tests/integration"},
+    "preview": {"status": "pass", "source": "tests/preview"},
+    "data_access": {"status": "pass", "source": "tests/access"},
+    "release": {"status": "pass", "source": "review/release"},
+    "operations": {"status": "pass", "source": "tests/recovery"},
+    "target": {"status": "pending", "reason": "Release follows merge", "source": "jobs/post-release"}
+  },
   "decisions": [
     {
       "role": "cohesion",

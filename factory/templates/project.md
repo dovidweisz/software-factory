@@ -18,6 +18,11 @@
 - Trusted publisher and cleanup workflows, main-only GitHub Environment, approved audience and proof of denial on all hosts
 - PR link and revision, cleanup verification, authorization status and remaining blockers. Record references only and omit secret values.
 
+- Intended user journeys, expected timing and dependencies from input to visible output
+- Environment data sources, principals, approved read/write scope, test records, safeguards and revocation
+- Release owner, merge trigger or manual steps, migrations, version evidence, rollback and target checks
+- Service owner, durable runtime, recovery, monitoring, freshness thresholds and alert destination
+
 ## Rules
 
 | ID | Strength | Scope | Rule and rationale | Evidence or approved decision | Exception policy |

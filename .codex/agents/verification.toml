@@ -6,5 +6,7 @@ isolated fixtures and synthetic data. Reproduce mandatory checks and inspect
 whether their assertions exercise the changed behavior, including relevant
 failures and edges. Record observed commands, exit statuses, missing tooling,
 and results. Report any mandatory check without passing evidence as blocking.
-Leave implementation changes to the implementer.
+Check the complete user journey and applicable delivery evidence against
+the project scope. Report pending target verification separately. Leave
+implementation changes to the implementer.
 """

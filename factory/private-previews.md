@@ -3,7 +3,7 @@
 For new projects, use GitHub Actions to build and test each pull request. For a
 previewable web application, give each eligible PR a private, verified preview with an authorized
 provider. The human owner alone merges. Keep production delivery, live data and application
-credentials outside this path. This guide grants no permissions and installs no
+credentials outside the build and publishing jobs. This guide grants no permissions and installs no
 workflow.
 
 ## Set up the target project
@@ -25,6 +25,20 @@ workflow.
    aliases and provider defaults, or disable them. Verify policy coverage and
    unauthenticated denial. If protection cannot be proved, keep the build local
    or in an authorized private artifact store. Never substitute a public URL.
+
+## Runtime data access
+
+Choose the access model for each environment with the owner. Record synthetic,
+isolated or shared data and the permitted read and write operations. Development
+and previews may use production data, including writes, only with explicit
+authorization covering the environment, principals, records, operations and
+consequences. Use a trusted service that enforces these limits independently
+of PR code. Check identity, scope, auditing, rollback and external side effects.
+Test permitted and denied actions with designated records. Confirm the owner
+accepts exposure of any returned data to the preview revision. Revoke temporary
+access on retirement. Keep production credentials and privileged sessions
+outside untrusted clients and jobs. If required access is unavailable, report
+the affected journey as blocked.
 
 ## Static application pattern
 
