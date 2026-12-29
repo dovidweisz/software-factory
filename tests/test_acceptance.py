@@ -36,6 +36,16 @@ class AcceptanceTest(unittest.TestCase):
             revision=revision,
             manifest="checks.json",
             implementers=["forge:1"],
+            delivery=dict(
+                revision=revision, environment="installed CLI",
+                journey=dict(status="pass", source="review:workflow"),
+                local=dict(status="pass", source="test:local"),
+                preview=dict(status="not_applicable", reason="CLI only", source="scope:cli"),
+                data_access=dict(status="pass", source="test:fixture"),
+                release=dict(status="pass", source="review:package"),
+                operations=dict(status="not_applicable", reason="No service", source="scope:cli"),
+                target=dict(status="pass", source="test:installed"),
+            ),
             decisions=[
                 dict(role=role, principal=f"forge:{number}", revision=revision,
                      decision="approve", source=f"forge:review/{number}")
@@ -51,6 +61,60 @@ class AcceptanceTest(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
         return result.returncode, json.loads(result.stdout)
+
+    def test_local_run_cannot_claim_delivery(self):
+        self.commit()
+        for options, code, status in (([], 0, "not_evaluated"), (["--require-delivery"], 2, "blocked")):
+            result = subprocess.run(
+                [sys.executable, str(RUNNER), str(self.manifest), "--trust-manifest", *options],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, code)
+            self.assertEqual(json.loads(result.stdout)["delivery_status"], status)
+
+    def test_delivery_requires_all_checkpoints_and_current_evidence(self):
+        self.commit()
+        original = self.attestation.pop("delivery")
+        self.assertEqual(self.gate()[0], 2)
+        for key in original:
+            with self.subTest(missing=key):
+                self.attestation["delivery"] = {k: v for k, v in original.items() if k != key}
+                self.assertEqual(self.gate()[0], 2)
+        for change in (
+            dict(revision="stale"), dict(environment=" "),
+            dict(target=dict(status="not_applicable", reason="later", source="plan")),
+            dict(local=dict(status="pass", source=" ")),
+            dict(data_access=dict(status="not_applicable", source="scope")),
+            dict(preview=dict(status="skipped", reason="no runner", source="job")),
+            dict(operations=dict(status="pending", source="ticket", reason="later")),
+        ):
+            with self.subTest(change=change):
+                self.attestation["delivery"] = dict(original, **change)
+                code, report = self.gate()
+                self.assertEqual(code, 2)
+                self.assertEqual(report["delivery_status"], "blocked")
+
+    def test_pending_release_is_never_verified_delivery(self):
+        self.commit()
+        delivery = self.attestation["delivery"]
+        delivery["target"] = dict(status="pending", source="release:12", reason="runs after merge")
+        code, report = self.gate()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["delivery_status"], "pending")
+        self.assertEqual(self.gate("--require-delivery")[0], 2)
+        delivery["release"] = dict(status="not_applicable", reason="none", source="scope")
+        self.assertEqual(self.gate()[0], 2)
+
+    def test_final_delivery_requires_successful_reviews_and_target(self):
+        self.commit()
+        self.assertEqual(self.gate("--require-delivery")[0], 0)
+        self.attestation["decisions"].pop()
+        self.assertEqual(self.gate("--require-delivery")[1]["delivery_status"], "blocked")
+        self.attestation["delivery"]["target"] = dict(status="fail", source="smoke:1")
+        code, report = self.gate("--require-delivery")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["check_status"], "pass")
+        self.assertEqual(report["delivery_status"], "fail")
 
     def test_checks_and_acceptance_have_distinct_exit_codes(self):
         self.commit()

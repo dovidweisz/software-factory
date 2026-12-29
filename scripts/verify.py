@@ -182,6 +182,30 @@ def verify_factory_pin(root, revision, factory_revision):
             raise ValueError("tracked factory pin differs from protected --factory-revision")
 
 
+def delivery_checks(delivery, revision):
+    required = ("journey", "local", "preview", "data_access", "release", "operations", "target")
+    if not isinstance(delivery, dict) or delivery.get("revision") != revision or not nonempty(delivery.get("environment")):
+        return dict.fromkeys(required, "blocked")
+
+    statuses = {}
+    for name in required:
+        record = delivery.get(name)
+        statuses[name] = "blocked"
+        if not isinstance(record, dict) or not nonempty(record.get("source")):
+            continue
+        status = record.get("status")
+        if status in ("pass", "fail"):
+            statuses[name] = status
+        elif nonempty(record.get("reason")):
+            if status == "not_applicable" and name in ("preview", "data_access", "release", "operations"):
+                statuses[name] = status
+            elif name == "target" and status == "pending":
+                statuses[name] = status
+    if statuses["target"] == "pending" and statuses["release"] != "pass":
+        statuses["target"] = "blocked"
+    return statuses
+
+
 def assess_attestation(path, root, manifest_name, revision, roles, factory_revision):
     if path.resolve().is_relative_to(root):
         raise ValueError("trusted attestation must be supplied from outside the candidate checkout")
@@ -215,7 +239,7 @@ def assess_attestation(path, root, manifest_name, revision, roles, factory_revis
             and record.get("decision") == "approve"
         ):
             statuses[role] = "pass"
-    return statuses
+    return statuses, delivery_checks(data.get("delivery"), revision)
 
 
 def evaluate(args):
@@ -239,17 +263,17 @@ def evaluate(args):
     checks = manifest["checks"]
     validate_checks(checks)
     report = dict(risk=risk, skills=skills, required_reviews=roles,
-                  acceptance_status="not_evaluated")
+                  acceptance_status="not_evaluated", delivery_status="not_evaluated")
     if "escalation" in manifest:
         report["escalation"] = manifest["escalation"]
 
     if args.accept:
         # Read the trusted input before executing candidate checks.
         required_decisions = [*roles, "owner"] if risk == "high" else roles
-        reviews = assess_attestation(
+        reviews, delivery = assess_attestation(
             args.trusted_attestation, root, manifest_name, revision, required_decisions, args.factory_revision
         )
-        report.update(revision=revision, review_status=reviews)
+        report.update(revision=revision, review_status=reviews, delivery_checks=delivery)
         if args.factory_revision is not None:
             report["attested_factory_revision"] = args.factory_revision
 
@@ -269,10 +293,13 @@ def evaluate(args):
                 raise ValueError("checkout revision changed during checks")
         except (ValueError, subprocess.CalledProcessError) as error:
             report["error"] = str(error)
-        accepted = status == "pass" and "error" not in report and all(
-            value == "pass" for value in reviews.values()
-        )
-        report["acceptance_status"] = "pass" if accepted else "fail" if status == "fail" else "blocked"
+        if status == "fail" or "fail" in delivery.values():
+            report.update(acceptance_status="fail", delivery_status="fail")
+        elif (status != "pass" or "error" in report or "blocked" in delivery.values()
+              or any(value != "pass" for value in reviews.values())):
+            report.update(acceptance_status="blocked", delivery_status="blocked")
+        else:
+            report.update(acceptance_status="pass", delivery_status=delivery["target"])
     return report
 
 
@@ -283,6 +310,8 @@ def main():
                         help="confirm you reviewed the manifest and the code it executes")
     parser.add_argument("--accept", action="store_true",
                         help="gate acceptance on mandatory checks and trusted revision-bound decisions")
+    parser.add_argument("--require-delivery", action="store_true",
+                        help="require acceptance and verified behavior in the intended environment")
     parser.add_argument("--trusted-attestation", type=Path,
                         help="protected verifier input assembled from authenticated decisions")
     parser.add_argument("--factory-revision", metavar="FULL_PIN",
@@ -294,6 +323,8 @@ def main():
     try:
         if args.accept != (args.trusted_attestation is not None):
             raise ValueError("--accept and --trusted-attestation are required together")
+        if args.require_delivery and not args.accept:
+            raise ValueError("--require-delivery requires --accept")
         if args.factory_revision is not None and not args.accept:
             raise ValueError("--factory-revision requires --accept")
         if args.allow_ignored_output and not args.accept:
@@ -302,8 +333,11 @@ def main():
     except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError,
             subprocess.CalledProcessError) as error:
         report = dict(check_status="not_run", error=str(error),
-                      acceptance_status="blocked" if args.accept else "not_evaluated")
+                      acceptance_status="blocked" if args.accept else "not_evaluated",
+                      delivery_status="blocked" if args.require_delivery or args.accept else "not_evaluated")
     print(json.dumps(report, indent=2))
+    if args.require_delivery:
+        return EXIT.get(report["delivery_status"], 2)
     return EXIT.get(report["acceptance_status"] if args.accept else report["check_status"], 2)
 
 

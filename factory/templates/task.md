@@ -7,4 +7,8 @@
 - Prerequisite tasks, completion evidence, and the point to recheck readiness
 - Risk, required checks, review roles, and escalation triggers
 - Reproduction commands, results, approvals, exceptions, and remaining uncertainty
-- Integration evidence or reason the task was abandoned
+- Intended environment, full journey, dependencies, expected timing and failure behavior
+- Local results before PR, hosted revision and results, approved data access and denied-path tests
+- Release path and owner, runtime independence, monitoring, alert and recovery evidence
+- Delivered revision, target observations and remaining work with responsible party
+- Separate candidate acceptance and delivery status per [delivery verification](../delivery.md)
